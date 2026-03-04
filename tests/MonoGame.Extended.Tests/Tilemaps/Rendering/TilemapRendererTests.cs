@@ -503,6 +503,110 @@ public class TilemapRendererTests : IClassFixture<GraphicsTestFixture>
         renderer.Draw(camera);
     }
 
+    // ---- RenderMode tests ----
+
+    [Fact]
+    public void Draw_InMergedMode_WithUngroupedLayers_Succeeds()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateMultiLayerTilemap();
+        renderer.LoadTilemap(tilemap);
+        renderer.SetDefaultRenderMode(RenderMode.Merged);
+        OrthographicCamera camera = new OrthographicCamera(_graphicsDevice);
+
+        renderer.Draw(camera);
+    }
+
+    [Fact]
+    public void Draw_InSeparateMode_WithUngroupedLayers_Succeeds()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateMultiLayerTilemap();
+        renderer.LoadTilemap(tilemap);
+        renderer.SetDefaultRenderMode(RenderMode.Separate);
+        OrthographicCamera camera = new OrthographicCamera(_graphicsDevice);
+
+        renderer.Draw(camera);
+    }
+
+    [Fact]
+    public void Draw_InMergedMode_AfterDefineLayerGroup_Succeeds()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateMultiLayerTilemap();
+        renderer.LoadTilemap(tilemap);
+        renderer.SetDefaultRenderMode(RenderMode.Merged);
+        renderer.DefineLayerGroup("Background", "Layer1", "Layer2");
+        OrthographicCamera camera = new OrthographicCamera(_graphicsDevice);
+
+        renderer.Draw(camera);
+    }
+
+    [Fact]
+    public void Draw_InMergedMode_AfterRemoveLayerGroup_RebuildsMergedBuffer()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateMultiLayerTilemap();
+        renderer.LoadTilemap(tilemap);
+        renderer.SetDefaultRenderMode(RenderMode.Merged);
+        renderer.DefineLayerGroup("Background", "Layer1", "Layer2");
+        OrthographicCamera camera = new OrthographicCamera(_graphicsDevice);
+
+        renderer.Draw(camera);
+
+        renderer.RemoveLayerGroup("Background");
+
+        // After removing the group, Layer1 and Layer2 return to ungrouped.
+        // A second draw must rebuild the merged buffer without throwing.
+        renderer.Draw(camera);
+    }
+
+    [Fact]
+    public void Draw_InMergedMode_CalledMultipleTimes_Succeeds()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateMultiLayerTilemap();
+        renderer.LoadTilemap(tilemap);
+        renderer.SetDefaultRenderMode(RenderMode.Merged);
+        OrthographicCamera camera = new OrthographicCamera(_graphicsDevice);
+
+        renderer.Draw(camera);
+        renderer.Draw(camera);
+        renderer.Draw(camera);
+    }
+
+    [Fact]
+    public void SwitchingRenderMode_BetweenMergedAndSeparate_Succeeds()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateMultiLayerTilemap();
+        renderer.LoadTilemap(tilemap);
+        OrthographicCamera camera = new OrthographicCamera(_graphicsDevice);
+
+        renderer.SetDefaultRenderMode(RenderMode.Separate);
+        renderer.Draw(camera);
+
+        renderer.SetDefaultRenderMode(RenderMode.Merged);
+        renderer.Draw(camera);
+
+        renderer.SetDefaultRenderMode(RenderMode.Separate);
+        renderer.Draw(camera);
+    }
+
+    [Fact]
+    public void Draw_InMergedMode_WithAllLayersGrouped_Succeeds()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateMultiLayerTilemap();
+        renderer.LoadTilemap(tilemap);
+        renderer.SetDefaultRenderMode(RenderMode.Merged);
+        renderer.DefineLayerGroup("All", "Layer1", "Layer2", "Layer3", "Layer4");
+        OrthographicCamera camera = new OrthographicCamera(_graphicsDevice);
+
+        // All layers are grouped; the merged ungrouped buffer will be empty.
+        renderer.Draw(camera);
+    }
+
     // ---- Helper methods ----
 
     private Tilemap CreateSimpleTilemap()

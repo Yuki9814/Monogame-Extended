@@ -46,6 +46,9 @@ public sealed class TilemapRenderer : IDisposable
     private readonly Dictionary<string, LayerGroup> _layerGroups;
     private readonly Dictionary<TilemapLayer, string> _layerToGroup;
     private readonly Dictionary<TilemapTileLayer, LayerModel> _layerModels;
+    private readonly List<LayerModel> _mergedUngroupedModels;
+    private bool _mergedUngroupedDirty;
+    private readonly HashSet<string> _drawnGroupsBuffer;
 
     private bool _isDrawing;
 
@@ -67,6 +70,8 @@ public sealed class TilemapRenderer : IDisposable
         _layerGroups = new Dictionary<string, LayerGroup>();
         _layerToGroup = new Dictionary<TilemapLayer, string>();
         _layerModels = new Dictionary<TilemapTileLayer, LayerModel>();
+        _mergedUngroupedModels = new List<LayerModel>();
+        _drawnGroupsBuffer = new HashSet<string>();
         _worldTilemaps = new List<WorldTilemap>();
 
         _defaultRenderMode = RenderMode.Merged;
@@ -295,6 +300,8 @@ public sealed class TilemapRenderer : IDisposable
                 }
             }
         }
+
+        _mergedUngroupedDirty = true;
     }
 
     /// <summary>
@@ -488,6 +495,13 @@ public sealed class TilemapRenderer : IDisposable
         _layerGroups.Clear();
         _layerToGroup.Clear();
 
+        foreach (LayerModel model in _mergedUngroupedModels)
+        {
+            model.Dispose();
+        }
+        _mergedUngroupedModels.Clear();
+        _mergedUngroupedDirty = false;
+
         _tilemap = null;
     }
 
@@ -576,6 +590,8 @@ public sealed class TilemapRenderer : IDisposable
         {
             _layerToGroup[layer] = groupName;
         }
+
+        _mergedUngroupedDirty = true;
     }
 
     /// <summary>
@@ -641,6 +657,7 @@ public sealed class TilemapRenderer : IDisposable
             }
 
             _layerGroups.Remove(groupName);
+            _mergedUngroupedDirty = true;
         }
     }
 
@@ -693,8 +710,7 @@ public sealed class TilemapRenderer : IDisposable
         if (!_layerGroups.TryGetValue(groupName, out LayerGroup group))
             throw new ArgumentException($"Layer group '{groupName}' does not exist.", nameof(groupName));
 
-        // Will be fully implemented in Week 2
-        // RebuildLayerGroupInternal(group);
+        RebuildLayerGroupInternal(group);
     }
 
     /// <summary>
@@ -840,6 +856,73 @@ public sealed class TilemapRenderer : IDisposable
     }
 
     /// <summary>
+    /// Builds merged vertex/index buffers for all ungrouped tile layers.
+    /// </summary>
+    /// <remarks>
+    /// Called lazily from <see cref="Draw(OrthographicCamera)"/> when the renderer is in
+    /// <see cref="RenderMode.Merged"/> and the merged ungrouped buffer is marked dirty.
+    /// Tiles are batched by texture, producing one <see cref="LayerModel"/> per unique tileset
+    /// texture. Invisible layers and non-tile layers are skipped.
+    /// </remarks>
+    private void BuildMergedUngroupedModels()
+    {
+        foreach (LayerModel oldModel in _mergedUngroupedModels)
+        {
+            oldModel.Dispose();
+        }
+        _mergedUngroupedModels.Clear();
+
+        List<(Texture2D Texture, List<VertexPositionColorTexture> Vertices, List<int> Indices)> batches =
+            new List<(Texture2D, List<VertexPositionColorTexture>, List<int>)>();
+
+        foreach (TilemapLayer layer in _tilemap.Layers)
+        {
+            if (_layerToGroup.ContainsKey(layer) || !layer.IsVisible)
+                continue;
+
+            if (layer is not TilemapTileLayer tileLayer)
+                continue;
+
+            Color layerColor = new Color(1f, 1f, 1f, tileLayer.Opacity);
+
+            foreach (TilemapTileEntry entry in tileLayer.GetTiles())
+            {
+                int localId = entry.Tile.GetLocalId(_tilemap.Tilesets, out TilemapTileset tileset);
+
+                if (tileset == null)
+                    continue;
+
+                Texture2D texture = tileset.Texture;
+                Rectangle sourceRect = tileset.GetTileRegion(localId);
+                Point worldPos = _tilemap.TileToWorldPosition(entry.X, entry.Y);
+                Vector2 position = new Vector2(worldPos.X, worldPos.Y) + tileLayer.Offset + tileset.TileOffset;
+
+                if (batches.Count == 0 || batches[batches.Count - 1].Texture != texture)
+                {
+                    batches.Add((texture, new List<VertexPositionColorTexture>(), new List<int>()));
+                }
+
+                (_, List<VertexPositionColorTexture> batchVertices, List<int> batchIndices) =
+                    batches[batches.Count - 1];
+
+                AddTileQuad(batchVertices, batchIndices, position,
+                    tileLayer.TileWidth, tileLayer.TileHeight,
+                    sourceRect, entry.Tile.FlipFlags, texture, layerColor);
+            }
+        }
+
+        foreach ((Texture2D texture, List<VertexPositionColorTexture> vertices, List<int> indices) in batches)
+        {
+            if (vertices.Count == 0)
+                continue;
+
+            _mergedUngroupedModels.Add(CreateLayerModel(vertices.ToArray(), indices.ToArray(), texture));
+        }
+
+        _mergedUngroupedDirty = false;
+    }
+
+    /// <summary>
     /// Draws a layer model to the screen.
     /// </summary>
     /// <param name="model">The layer model to draw.</param>
@@ -978,21 +1061,35 @@ public sealed class TilemapRenderer : IDisposable
 
         BeginDraw(camera);
 
-        HashSet<string> drawnGroups = new HashSet<string>();
+        _drawnGroupsBuffer.Clear();
 
-        foreach (TilemapLayer layer in _tilemap.Layers)
+        if (_defaultRenderMode == RenderMode.Merged)
         {
-            if (_layerToGroup.TryGetValue(layer, out string groupName))
+            if (_mergedUngroupedDirty)
+                BuildMergedUngroupedModels();
+
+            foreach (TilemapLayer layer in _tilemap.Layers)
             {
-                if (!drawnGroups.Contains(groupName))
-                {
+                if (_layerToGroup.TryGetValue(layer, out string groupName) && _drawnGroupsBuffer.Add(groupName))
                     DrawLayerGroup(groupName);
-                    drawnGroups.Add(groupName);
-                }
             }
-            else
+
+            foreach (LayerModel model in _mergedUngroupedModels)
+                DrawLayerModel(model);
+        }
+        else
+        {
+            foreach (TilemapLayer layer in _tilemap.Layers)
             {
-                DrawLayerInternal(layer);
+                if (_layerToGroup.TryGetValue(layer, out string groupName))
+                {
+                    if (_drawnGroupsBuffer.Add(groupName))
+                        DrawLayerGroup(groupName);
+                }
+                else
+                {
+                    DrawLayerInternal(layer);
+                }
             }
         }
 
@@ -1067,7 +1164,7 @@ public sealed class TilemapRenderer : IDisposable
         if (gameTime == null)
             throw new ArgumentNullException(nameof(gameTime));
 
-        // TODO: implement in Week 4
+        // TODO: implement ....
         // UpdateAnimations(gameTime);
     }
 
