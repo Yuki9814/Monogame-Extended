@@ -1,0 +1,300 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Xml;
+using System.Xml.Serialization;
+using Microsoft.Xna.Framework.Graphics;
+using MonoGame.Extended.Tilemaps.Parsers;
+using MonoGame.Extended.Tilemaps.Tiled.Converters;
+
+namespace MonoGame.Extended.Tilemaps.Tiled;
+
+/// <summary>
+/// Parser for Tiled TMX (Tile Map XML) files.
+/// </summary>
+public class TiledTmxParser : ITilemapParser
+{
+    private readonly string _baseDirectory;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="TiledTmxParser"/> class.
+    /// </summary>
+    /// <param name="baseDirectory">
+    /// Optional base directory for resolving relative file paths. If provided, file paths in
+    /// <see cref="ParseFromFile"/> will be resolved relative to this directory.
+    /// If <see langword="null"/>, paths are resolved from the file's own location.
+    /// </param>
+    public TiledTmxParser(string baseDirectory = null)
+    {
+        _baseDirectory = baseDirectory;
+    }
+
+    /// <inheritdoc/>
+    public IReadOnlyList<string> SupportedExtensions => new[] { ".tmx" };
+
+    /// <summary>
+    /// Parses a Tiled TMX file from disk.
+    /// </summary>
+    /// <param name="path">The path to the TMX file.</param>
+    /// <param name="graphicsDevice">The graphics device for loading textures.</param>
+    /// <returns>The parsed tilemap.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when path or graphicsDevice is null.</exception>
+    /// <exception cref="FileNotFoundException">Thrown when the file does not exist.</exception>
+    /// <exception cref="TilemapParseException">Thrown when parsing fails.</exception>
+    public Tilemap ParseFromFile(string path, GraphicsDevice graphicsDevice)
+    {
+        if (string.IsNullOrEmpty(path))
+        {
+            throw new ArgumentNullException(nameof(path));
+        }
+
+        if (graphicsDevice == null)
+        {
+            throw new ArgumentNullException(nameof(graphicsDevice));
+        }
+
+        string fullPath = _baseDirectory != null
+            ? Path.Combine(_baseDirectory, path)
+            : path;
+
+        if (!File.Exists(fullPath))
+        {
+            throw new FileNotFoundException($"Tilemap file not found: {fullPath}", fullPath);
+        }
+
+        try
+        {
+            string baseDirectory = Path.GetDirectoryName(Path.GetFullPath(fullPath));
+
+            TiledMapXml mapXml;
+
+            using (Stream stream = File.OpenRead(fullPath))
+            {
+                mapXml = DeserializeMap(stream);
+            }
+
+            LoadExternalTilesets(mapXml, baseDirectory);
+            LoadTilesetTextures(mapXml, baseDirectory, graphicsDevice);
+            LoadImageLayerTextures(mapXml, baseDirectory, graphicsDevice);
+
+            Tilemap tilemap = TilemapConverter.Convert(mapXml);
+
+            return tilemap;
+        }
+        catch (TilemapParseException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw new TilemapParseException($"Failed to parse TMX file: {fullPath}", ex);
+        }
+    }
+
+    /// <summary>
+    /// Parses a Tiled TMX file from a stream.
+    /// </summary>
+    /// <param name="stream">The stream containing TMX data.</param>
+    /// <param name="graphicsDevice">The graphics device for loading textures.</param>
+    /// <param name="basePath">
+    /// Optional base path for resolving relative file references. If not provided,
+    /// uses the base directory from the constructor, or the current directory if neither is set.
+    /// </param>
+    /// <returns>The parsed tilemap.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when stream or graphicsDevice is null.</exception>
+    /// <exception cref="TilemapParseException">Thrown when parsing fails.</exception>
+    public Tilemap ParseFromStream(Stream stream, GraphicsDevice graphicsDevice, string basePath = null)
+    {
+        if (stream == null)
+        {
+            throw new ArgumentNullException(nameof(stream));
+        }
+
+        if (graphicsDevice == null)
+        {
+            throw new ArgumentNullException(nameof(graphicsDevice));
+        }
+
+        try
+        {
+            string baseDirectory = basePath ?? _baseDirectory ?? Directory.GetCurrentDirectory();
+
+            TiledMapXml mapXml = DeserializeMap(stream);
+
+            LoadExternalTilesets(mapXml, baseDirectory);
+            LoadTilesetTextures(mapXml, baseDirectory, graphicsDevice);
+            LoadImageLayerTextures(mapXml, baseDirectory, graphicsDevice);
+
+            Tilemap tilemap = TilemapConverter.Convert(mapXml);
+
+            return tilemap;
+        }
+        catch (TilemapParseException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw new TilemapParseException("Failed to parse TMX from stream", ex);
+        }
+    }
+
+    private TiledMapXml DeserializeMap(Stream stream)
+    {
+        try
+        {
+            XmlSerializer serializer = new XmlSerializer(typeof(TiledMapXml));
+
+            // DtdProcessing.Ignore suppresses the security warning Tiled's DTD declarations trigger.
+            XmlReaderSettings settings = new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Ignore,
+                XmlResolver = null
+            };
+
+            using (XmlReader reader = XmlReader.Create(stream, settings))
+            {
+                return (TiledMapXml)serializer.Deserialize(reader);
+            }
+        }
+        catch (Exception ex)
+        {
+            throw new TilemapParseException("Failed to deserialize TMX XML", ex);
+        }
+    }
+
+    private void LoadExternalTilesets(TiledMapXml mapXml, string baseDirectory)
+    {
+        if (mapXml.Tilesets == null)
+        {
+            return;
+        }
+
+        foreach (TiledTilesetRefXml tilesetRef in mapXml.Tilesets)
+        {
+            if (string.IsNullOrEmpty(tilesetRef.Source))
+            {
+                continue;
+            }
+
+            string tsxPath = Path.Combine(baseDirectory, tilesetRef.Source);
+
+            if (!File.Exists(tsxPath))
+            {
+                throw new TilemapParseException($"External tileset file not found: {tsxPath}");
+            }
+
+            TiledTilesetXml tilesetXml;
+
+            using (Stream stream = File.OpenRead(tsxPath))
+            {
+                try
+                {
+                    XmlSerializer serializer = new XmlSerializer(typeof(TiledTilesetXml));
+
+                    XmlReaderSettings settings = new XmlReaderSettings
+                    {
+                        DtdProcessing = DtdProcessing.Ignore,
+                        XmlResolver = null
+                    };
+
+                    using (XmlReader reader = XmlReader.Create(stream, settings))
+                    {
+                        tilesetXml = (TiledTilesetXml)serializer.Deserialize(reader);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    throw new TilemapParseException($"Failed to parse TSX file: {tsxPath}", ex);
+                }
+            }
+
+            tilesetXml.FirstGlobalId = tilesetRef.FirstGlobalId;
+            tilesetRef.TilesetData = tilesetXml;
+        }
+    }
+
+    private void LoadTilesetTextures(TiledMapXml mapXml, string baseDirectory, GraphicsDevice graphicsDevice)
+    {
+        if (mapXml.Tilesets == null)
+        {
+            return;
+        }
+
+        foreach (TiledTilesetRefXml tilesetRef in mapXml.Tilesets)
+        {
+            TiledTilesetXml tilesetXml = tilesetRef.TilesetData ?? tilesetRef;
+
+            if (tilesetXml.Image != null && !string.IsNullOrEmpty(tilesetXml.Image.Source))
+            {
+                string imagePath = Path.Combine(baseDirectory, tilesetXml.Image.Source);
+                tilesetXml.Image.Texture = LoadTexture(imagePath, graphicsDevice);
+            }
+
+            if (tilesetXml.Tiles != null)
+            {
+                foreach (TiledTileXml tile in tilesetXml.Tiles)
+                {
+                    if (tile.Image != null && !string.IsNullOrEmpty(tile.Image.Source))
+                    {
+                        string imagePath = Path.Combine(baseDirectory, tile.Image.Source);
+                        tile.Image.Texture = LoadTexture(imagePath, graphicsDevice);
+                    }
+                }
+            }
+        }
+    }
+
+    private void LoadImageLayerTextures(TiledMapXml mapXml, string baseDirectory, GraphicsDevice graphicsDevice)
+    {
+        if (mapXml.Layers == null)
+        {
+            return;
+        }
+
+        foreach (TiledLayerXml layer in mapXml.Layers)
+        {
+            LoadImageLayerTexturesRecursive(layer, baseDirectory, graphicsDevice);
+        }
+    }
+
+    private void LoadImageLayerTexturesRecursive(TiledLayerXml layer, string baseDirectory, GraphicsDevice graphicsDevice)
+    {
+        if (layer is TiledImageLayerXml imageLayer)
+        {
+            if (imageLayer.Image != null && !string.IsNullOrEmpty(imageLayer.Image.Source))
+            {
+                string imagePath = Path.Combine(baseDirectory, imageLayer.Image.Source);
+                imageLayer.Image.Texture = LoadTexture(imagePath, graphicsDevice);
+            }
+        }
+
+        if (layer is TiledGroupLayerXml groupLayer && groupLayer.Layers != null)
+        {
+            foreach (TiledLayerXml childLayer in groupLayer.Layers)
+            {
+                LoadImageLayerTexturesRecursive(childLayer, baseDirectory, graphicsDevice);
+            }
+        }
+    }
+
+    private Texture2D LoadTexture(string filePath, GraphicsDevice graphicsDevice)
+    {
+        if (!File.Exists(filePath))
+        {
+            throw new TilemapParseException($"Texture file not found: {filePath}");
+        }
+
+        try
+        {
+            using (var stream = File.OpenRead(filePath))
+            {
+                return Texture2D.FromStream(graphicsDevice, stream);
+            }
+        }
+        catch (Exception ex)
+        {
+            throw new TilemapParseException($"Failed to load texture: {filePath}", ex);
+        }
+    }
+}

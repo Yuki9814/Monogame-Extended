@@ -1,0 +1,580 @@
+using System;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using MonoGame.Extended.Tests.Fixtures;
+using MonoGame.Extended.Tilemaps;
+using MonoGame.Extended.Tilemaps.Rendering;
+using Xunit;
+
+namespace MonoGame.Extended.Tests.Tilemaps.Rendering;
+
+public class TilemapRendererTests : IClassFixture<GraphicsTestFixture>
+{
+    private readonly GraphicsDevice _graphicsDevice;
+
+    public TilemapRendererTests(GraphicsTestFixture fixture)
+    {
+        _graphicsDevice = fixture.GraphicsDevice;
+    }
+
+    [Fact]
+    public void Constructor_WithNullGraphicsDevice_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => new TilemapRenderer(null));
+    }
+
+    [Fact]
+    public void Constructor_WithValidGraphicsDevice_Succeeds()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+
+        Assert.NotNull(renderer);
+        Assert.Equal(RenderMode.Merged, renderer.DefaultRenderMode);
+    }
+
+    [Fact]
+    public void LoadTilemap_WithNullTilemap_ThrowsArgumentNullException()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+
+        Assert.Throws<ArgumentNullException>(() => renderer.LoadTilemap(null));
+    }
+
+    [Fact]
+    public void LoadTilemap_WithValidTilemap_Succeeds()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateSimpleTilemap();
+
+        renderer.LoadTilemap(tilemap);
+
+        // No exception means success
+    }
+
+    [Fact]
+    public void UnloadTilemap_AfterLoadTilemap_Succeeds()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateSimpleTilemap();
+        renderer.LoadTilemap(tilemap);
+
+        renderer.UnloadTilemap();
+
+        // No exception means success
+    }
+
+    [Fact]
+    public void SetDefaultRenderMode_ChangesMode()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+
+        renderer.SetDefaultRenderMode(RenderMode.Separate);
+
+        Assert.Equal(RenderMode.Separate, renderer.DefaultRenderMode);
+    }
+
+    [Fact]
+    public void BeginDraw_WithNullCamera_ThrowsArgumentNullException()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateSimpleTilemap();
+        renderer.LoadTilemap(tilemap);
+
+        Assert.Throws<ArgumentNullException>(() => renderer.BeginDraw(null));
+    }
+
+    [Fact]
+    public void BeginDraw_WithoutLoadedTilemap_ThrowsInvalidOperationException()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        OrthographicCamera camera = new OrthographicCamera(_graphicsDevice);
+
+        Assert.Throws<InvalidOperationException>(() => renderer.BeginDraw(camera));
+    }
+
+    [Fact]
+    public void BeginDraw_CalledTwice_ThrowsInvalidOperationException()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateSimpleTilemap();
+        renderer.LoadTilemap(tilemap);
+        OrthographicCamera camera = new OrthographicCamera(_graphicsDevice);
+
+        renderer.BeginDraw(camera);
+
+        Assert.Throws<InvalidOperationException>(() => renderer.BeginDraw(camera));
+
+        renderer.EndDraw();
+    }
+
+    [Fact]
+    public void EndDraw_WithoutBeginDraw_ThrowsInvalidOperationException()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateSimpleTilemap();
+        renderer.LoadTilemap(tilemap);
+
+        Assert.Throws<InvalidOperationException>(() => renderer.EndDraw());
+    }
+
+    [Fact]
+    public void BeginDraw_EndDraw_Sequence_Succeeds()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateSimpleTilemap();
+        renderer.LoadTilemap(tilemap);
+        OrthographicCamera camera = new OrthographicCamera(_graphicsDevice);
+
+        renderer.BeginDraw(camera);
+        renderer.EndDraw();
+
+        // No exception means success
+    }
+
+    [Fact]
+    public void DrawLayer_ByName_WithInvalidName_ThrowsKeyNotFoundException()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateSimpleTilemap();
+        renderer.LoadTilemap(tilemap);
+        OrthographicCamera camera = new OrthographicCamera(_graphicsDevice);
+
+        renderer.BeginDraw(camera);
+
+        Assert.Throws<System.Collections.Generic.KeyNotFoundException>(() => renderer.DrawLayer("NonExistentLayer"));
+
+        renderer.EndDraw();
+    }
+
+    [Fact]
+    public void DrawLayer_ByIndex_WithInvalidIndex_ThrowsArgumentOutOfRangeException()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateSimpleTilemap();
+        renderer.LoadTilemap(tilemap);
+        OrthographicCamera camera = new OrthographicCamera(_graphicsDevice);
+
+        renderer.BeginDraw(camera);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => renderer.DrawLayer(-1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => renderer.DrawLayer(999));
+
+        renderer.EndDraw();
+    }
+
+    [Fact]
+    public void DrawLayer_WithoutBeginDraw_ThrowsInvalidOperationException()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateSimpleTilemap();
+        renderer.LoadTilemap(tilemap);
+
+        Assert.Throws<InvalidOperationException>(() => renderer.DrawLayer(0));
+    }
+
+    [Fact]
+    public void Draw_WithNullCamera_ThrowsArgumentNullException()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateSimpleTilemap();
+        renderer.LoadTilemap(tilemap);
+
+        Assert.Throws<ArgumentNullException>(() => renderer.Draw(null));
+    }
+
+    [Fact]
+    public void Draw_WithoutLoadedTilemap_ThrowsInvalidOperationException()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        OrthographicCamera camera = new OrthographicCamera(_graphicsDevice);
+
+        Assert.Throws<InvalidOperationException>(() => renderer.Draw(camera));
+    }
+
+    [Fact]
+    public void Draw_WithValidTilemapAndCamera_Succeeds()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateSimpleTilemap();
+        renderer.LoadTilemap(tilemap);
+        OrthographicCamera camera = new OrthographicCamera(_graphicsDevice);
+
+        // This will execute the full render pipeline
+        renderer.Draw(camera);
+
+        // No exception means success
+    }
+
+    [Fact]
+    public void Update_WithNullGameTime_ThrowsArgumentNullException()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+
+        Assert.Throws<ArgumentNullException>(() => renderer.Update(null));
+    }
+
+    [Fact]
+    public void Update_WithValidGameTime_Succeeds()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        GameTime gameTime = new GameTime();
+
+        renderer.Update(gameTime);
+
+        // No exception means success
+    }
+
+    [Fact]
+    public void SaveGraphicsDeviceState_Succeeds()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+
+        renderer.SaveGraphicsDeviceState();
+
+        // No exception means success
+    }
+
+    [Fact]
+    public void RestoreGraphicsDeviceState_AfterSave_Succeeds()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+
+        renderer.SaveGraphicsDeviceState();
+        renderer.RestoreGraphicsDeviceState();
+
+        // No exception means success
+    }
+
+    [Fact]
+    public void HasLayerGroup_WithNonExistentGroup_ReturnsFalse()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+
+        bool result = renderer.HasLayerGroup("NonExistentGroup");
+
+        Assert.False(result);
+    }
+
+    [Fact]
+    public void LayerGroups_InitiallyEmpty()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+
+        Assert.Empty(renderer.LayerGroups);
+    }
+
+    [Fact]
+    public void Dispose_CanBeCalledMultipleTimes()
+    {
+        TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+
+        renderer.Dispose();
+        renderer.Dispose(); // Should not throw
+
+        // No exception means success
+    }
+
+    [Fact]
+    public void Dispose_PreventsSubsequentOperations()
+    {
+        TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        renderer.Dispose();
+
+        Assert.Throws<ObjectDisposedException>(() => renderer.DefaultRenderMode);
+    }
+
+    // ---- DefineLayerGroup (by name) tests ----
+
+    [Fact]
+    public void DefineLayerGroup_WithNullGroupName_ThrowsArgumentNullException()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateMultiLayerTilemap();
+        renderer.LoadTilemap(tilemap);
+
+        Assert.Throws<ArgumentNullException>(() => renderer.DefineLayerGroup(null, "Layer1", "Layer2"));
+    }
+
+    [Fact]
+    public void DefineLayerGroup_WithNullLayerNames_ThrowsArgumentNullException()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateMultiLayerTilemap();
+        renderer.LoadTilemap(tilemap);
+
+        Assert.Throws<ArgumentNullException>(() => renderer.DefineLayerGroup("Group", (string[])null));
+    }
+
+    [Fact]
+    public void DefineLayerGroup_WithInvalidLayerName_ThrowsKeyNotFoundException()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateMultiLayerTilemap();
+        renderer.LoadTilemap(tilemap);
+
+        Assert.Throws<System.Collections.Generic.KeyNotFoundException>(
+            () => renderer.DefineLayerGroup("Group", "DoesNotExist"));
+    }
+
+    [Fact]
+    public void DefineLayerGroup_WithValidNames_CreatesGroup()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateMultiLayerTilemap();
+        renderer.LoadTilemap(tilemap);
+
+        renderer.DefineLayerGroup("Background", "Layer1", "Layer2");
+
+        Assert.True(renderer.HasLayerGroup("Background"));
+        Assert.Contains("Background", renderer.LayerGroups);
+    }
+
+    [Fact]
+    public void DefineLayerGroup_WithSameName_RedefinesGroup()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateMultiLayerTilemap();
+        renderer.LoadTilemap(tilemap);
+
+        renderer.DefineLayerGroup("Group", "Layer1", "Layer2");
+        renderer.DefineLayerGroup("Group", "Layer3", "Layer4");
+
+        Assert.True(renderer.HasLayerGroup("Group"));
+        Assert.Single(renderer.LayerGroups);
+    }
+
+    [Fact]
+    public void DefineLayerGroup_LayerMovedFromExistingGroup_EnforcesExclusiveMembership()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateMultiLayerTilemap();
+        renderer.LoadTilemap(tilemap);
+
+        renderer.DefineLayerGroup("GroupA", "Layer1", "Layer2");
+        renderer.DefineLayerGroup("GroupB", "Layer2", "Layer3");
+
+        // Layer2 was moved to GroupB; both groups must still exist.
+        Assert.True(renderer.HasLayerGroup("GroupA"));
+        Assert.True(renderer.HasLayerGroup("GroupB"));
+    }
+
+    [Fact]
+    public void DefineLayerGroup_WithoutLoadedTilemap_ThrowsInvalidOperationException()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+
+        Assert.Throws<InvalidOperationException>(() => renderer.DefineLayerGroup("Group", "Layer1"));
+    }
+
+    // ---- DefineLayerGroup (by index) tests ----
+
+    [Fact]
+    public void DefineLayerGroup_ByIndex_WithValidRange_CreatesGroup()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateMultiLayerTilemap();
+        renderer.LoadTilemap(tilemap);
+
+        renderer.DefineLayerGroup("Background", startIndex: 0, count: 2);
+
+        Assert.True(renderer.HasLayerGroup("Background"));
+    }
+
+    [Fact]
+    public void DefineLayerGroup_ByIndex_WithNegativeStart_ThrowsArgumentOutOfRangeException()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateMultiLayerTilemap();
+        renderer.LoadTilemap(tilemap);
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => renderer.DefineLayerGroup("Group", startIndex: -1, count: 2));
+    }
+
+    [Fact]
+    public void DefineLayerGroup_ByIndex_WithCountExceedingBounds_ThrowsArgumentOutOfRangeException()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateMultiLayerTilemap();
+        renderer.LoadTilemap(tilemap);
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => renderer.DefineLayerGroup("Group", startIndex: 3, count: 99));
+    }
+
+    // ---- RemoveLayerGroup tests ----
+
+    [Fact]
+    public void RemoveLayerGroup_ExistingGroup_RemovesGroup()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateMultiLayerTilemap();
+        renderer.LoadTilemap(tilemap);
+        renderer.DefineLayerGroup("Background", "Layer1", "Layer2");
+
+        renderer.RemoveLayerGroup("Background");
+
+        Assert.False(renderer.HasLayerGroup("Background"));
+    }
+
+    [Fact]
+    public void RemoveLayerGroup_NonExistentGroup_DoesNotThrow()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+
+        renderer.RemoveLayerGroup("DoesNotExist");
+    }
+
+    // ---- MarkGroupDirty tests ----
+
+    [Fact]
+    public void MarkGroupDirty_ExistingGroup_Succeeds()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateMultiLayerTilemap();
+        renderer.LoadTilemap(tilemap);
+        renderer.DefineLayerGroup("Background", "Layer1", "Layer2");
+
+        renderer.MarkGroupDirty("Background");
+    }
+
+    [Fact]
+    public void MarkGroupDirty_NonExistentGroup_ThrowsArgumentException()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateMultiLayerTilemap();
+        renderer.LoadTilemap(tilemap);
+
+        Assert.Throws<ArgumentException>(() => renderer.MarkGroupDirty("DoesNotExist"));
+    }
+
+    // ---- DrawLayerGroup tests ----
+
+    [Fact]
+    public void DrawLayerGroup_WithoutBeginDraw_ThrowsInvalidOperationException()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateMultiLayerTilemap();
+        renderer.LoadTilemap(tilemap);
+        renderer.DefineLayerGroup("Background", "Layer1", "Layer2");
+
+        Assert.Throws<InvalidOperationException>(() => renderer.DrawLayerGroup("Background"));
+    }
+
+    [Fact]
+    public void DrawLayerGroup_WithNonExistentGroup_ThrowsArgumentException()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateMultiLayerTilemap();
+        renderer.LoadTilemap(tilemap);
+        OrthographicCamera camera = new OrthographicCamera(_graphicsDevice);
+
+        renderer.BeginDraw(camera);
+
+        Assert.Throws<ArgumentException>(() => renderer.DrawLayerGroup("DoesNotExist"));
+
+        renderer.EndDraw();
+    }
+
+    [Fact]
+    public void DrawLayerGroup_WithDefinedGroup_Succeeds()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateMultiLayerTilemap();
+        renderer.LoadTilemap(tilemap);
+        renderer.DefineLayerGroup("Background", "Layer1", "Layer2");
+        OrthographicCamera camera = new OrthographicCamera(_graphicsDevice);
+
+        renderer.BeginDraw(camera);
+        renderer.DrawLayerGroup("Background");
+        renderer.EndDraw();
+    }
+
+    [Fact]
+    public void Draw_WithGroupedLayers_Succeeds()
+    {
+        using TilemapRenderer renderer = new TilemapRenderer(_graphicsDevice);
+        Tilemap tilemap = CreateMultiLayerTilemap();
+        renderer.LoadTilemap(tilemap);
+        renderer.DefineLayerGroup("Background", "Layer1", "Layer2");
+        renderer.DefineLayerGroup("Foreground", "Layer3", "Layer4");
+        OrthographicCamera camera = new OrthographicCamera(_graphicsDevice);
+
+        renderer.Draw(camera);
+    }
+
+    // ---- Helper methods ----
+
+    private Tilemap CreateSimpleTilemap()
+    {
+        Tilemap tilemap = new Tilemap(
+            name: "TestMap",
+            width: 10,
+            height: 10,
+            tileWidth: 32,
+            tileHeight: 32,
+            orientation: TilemapOrientation.Orthogonal);
+
+        TilemapTileLayer layer = new TilemapTileLayer(
+            name: "TestLayer",
+            width: 10,
+            height: 10,
+            tileWidth: 32,
+            tileHeight: 32);
+
+        tilemap.Layers.Add(layer);
+
+        Texture2D dummyTexture = new Texture2D(_graphicsDevice, 32, 32);
+        TilemapTileset tileset = new TilemapTileset(
+            name: "TestTileset",
+            texture: dummyTexture,
+            tileWidth: 32,
+            tileHeight: 32,
+            tileCount: 10,
+            columns: 10,
+            spacing: 0,
+            margin: 0);
+
+        tilemap.Tilesets.Add(tileset);
+
+        return tilemap;
+    }
+
+    private Tilemap CreateMultiLayerTilemap()
+    {
+        Tilemap tilemap = new Tilemap(
+            name: "MultiLayerMap",
+            width: 5,
+            height: 5,
+            tileWidth: 32,
+            tileHeight: 32,
+            orientation: TilemapOrientation.Orthogonal);
+
+        Texture2D texture = new Texture2D(_graphicsDevice, 64, 64);
+        TilemapTileset tileset = new TilemapTileset(
+            name: "TestTileset",
+            texture: texture,
+            tileWidth: 32,
+            tileHeight: 32,
+            tileCount: 4,
+            columns: 2,
+            spacing: 0,
+            margin: 0);
+
+        tilemap.Tilesets.Add(tileset);
+
+        for (int i = 1; i <= 4; i++)
+        {
+            TilemapTileLayer layer = new TilemapTileLayer(
+                name: $"Layer{i}",
+                width: 5,
+                height: 5,
+                tileWidth: 32,
+                tileHeight: 32);
+
+            tilemap.Layers.Add(layer);
+        }
+
+        return tilemap;
+    }
+}
