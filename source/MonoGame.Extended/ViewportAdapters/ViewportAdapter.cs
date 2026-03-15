@@ -8,6 +8,11 @@ namespace MonoGame.Extended.ViewportAdapters
     {
         protected ViewportAdapter(GraphicsDevice graphicsDevice)
         {
+            if (graphicsDevice == null)
+            {
+                throw new ArgumentNullException(nameof(graphicsDevice), 
+                    "GraphicsDevice cannot be null. Ensure the GraphicsDevice is initialized before creating a ViewportAdapter.");
+            }
             GraphicsDevice = graphicsDevice;
         }
 
